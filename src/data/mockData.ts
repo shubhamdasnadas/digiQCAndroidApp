@@ -279,62 +279,90 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 }`,
 
   databaseSql: `-- ============================================================
--- PostgreSQL database setup for 'cisodashboard' / 'digiQC'
+-- PostgreSQL database setup for 'digiqc_new' / 'digiQC'
+-- Run: psql -U postgres -d digiqc_new -f setup.sql
 -- ============================================================
-CREATE DATABASE cisodashboard;
-\\c cisodashboard
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
-CREATE TABLE organisations (
-  id          SERIAL       PRIMARY KEY,
-  org_name    VARCHAR(100) NOT NULL,
-  address     TEXT,
-  mobile_no   VARCHAR(20),
-  slug        VARCHAR(100) UNIQUE,
-  is_active   BOOLEAN      DEFAULT TRUE
+-- Shared public schema tables
+CREATE TABLE IF NOT EXISTS public.organizations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  user_limit integer DEFAULT 10,
+  licensing text DEFAULT '',
+  expiry_date date,
+  logo_url text DEFAULT '',
+  console_uses integer DEFAULT 0,
+  created_at timestamptz DEFAULT now()
 );
 
-CREATE TABLE users (
-  id SERIAL PRIMARY KEY,
-  username VARCHAR(100) UNIQUE NOT NULL,
-  password VARCHAR(255) NOT NULL,
-  role VARCHAR(50) NOT NULL,
-  org_ids INTEGER[]
+CREATE TABLE IF NOT EXISTS public.users (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  email text NOT NULL UNIQUE,
+  password_hash text NOT NULL,
+  avatar_url text DEFAULT '',
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
 );
 
-CREATE TABLE checklists (
-  id SERIAL PRIMARY KEY,
-  name VARCHAR(255) NOT NULL,
-  category VARCHAR(100) DEFAULT 'General'
+CREATE TABLE IF NOT EXISTS public.org_members (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  organization_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
+  role text NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'invited', 'disabled')),
+  created_at timestamptz DEFAULT now(),
+  UNIQUE(user_id, organization_id)
 );
 
--- Seed organizations
-INSERT INTO organisations (org_name, slug) VALUES
-('Techsec Global Private Ltd', 'techsec'),
-('PCPL Construction', 'pcpl'),
-('Acme Cyber Defense', 'acme'),
-('Northwind Logistics', 'northwind'),
-('BlueShield Healthcare', 'blueshield'),
-('Pranav Constructions Limited', 'pranav');
+-- Shared checklist library (normalized)
+CREATE TABLE IF NOT EXISTS public.library_checklists (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  reference_number text UNIQUE NOT NULL,
+  created_at timestamptz DEFAULT now()
+);
 
--- Seed checklists
-INSERT INTO checklists (name, category) VALUES
-('Safety Audit Checklist', 'Safety'),
-('Concrete Strength Inspection', 'Quality Control'),
-('HVAC Operational Verification', 'HVAC'),
-('Electrical Systems Compliance', 'Electrical'),
-('Final Finish & Polish Punchlist', 'Final Delivery'),
-('Structural Weld Integrity', 'Structural'),
-('Execution - Internal Plaster', 'Execution'),
-('Arch - Column Starter', 'Architectural'),
-('Arch - Plumbing Checklist', 'Architectural');`,
+CREATE TABLE IF NOT EXISTS public.library_stages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  library_checklist_id uuid NOT NULL REFERENCES public.library_checklists(id) ON DELETE CASCADE,
+  sr_no integer NOT NULL DEFAULT 1,
+  name text NOT NULL,
+  created_at timestamptz DEFAULT now(),
+  UNIQUE (library_checklist_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS public.library_checkpoints (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  library_stage_id uuid NOT NULL REFERENCES public.library_stages(id) ON DELETE CASCADE,
+  sr_no integer NOT NULL DEFAULT 1,
+  question text NOT NULL,
+  input_type text NOT NULL DEFAULT 'yes_no',
+  drawing_required boolean DEFAULT false,
+  witness_required boolean DEFAULT false,
+  created_at timestamptz DEFAULT now()
+);
+
+-- Per-org schema provisioning function
+CREATE OR REPLACE FUNCTION public.create_org_schema(org_id uuid)
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE schema_name text;
+BEGIN
+  SELECT 'org_' || lower(regexp_replace(name, '[^a-zA-Z0-9]+', '_', 'g'))
+    INTO schema_name FROM public.organizations WHERE id = org_id;
+  EXECUTE format('CREATE SCHEMA IF NOT EXISTS %I', schema_name);
+  -- Creates teams, members, projects, checklists, eqcs, issues, etc.
+END;
+$$;`,
 
   envLocal: `# Place these in .env.local at the root of your project
 PG_HOST=localhost
 PG_PORT=5432
-PG_DATABASE=cisodashboard
+PG_DATABASE=digiqc_new
 PG_USER=postgres
-PG_PASSWORD=your_postgres_password_here
-DATABASE_URL=postgresql://postgres:your_postgres_password_here@localhost:5432/cisodashboard`,
+PG_PASSWORD=root
+DATABASE_URL=postgresql://postgres:root@localhost:5432/digiqc_new`,
 
   flutterStructure: `FLUTTER_APPLICATION_1/
 ├── android/

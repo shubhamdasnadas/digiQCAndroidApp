@@ -40,7 +40,7 @@ export enum TodoStatusTab {
 
 export interface Contact {
   id: number;
-  name: String;
+  name: string;
   phone: string;
   company: string;
   isPhoneContact?: boolean;

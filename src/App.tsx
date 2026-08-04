@@ -122,7 +122,7 @@ export function App() {
         }
       }
 
-      setDbStatus("PostgreSQL database 'cisodashboard' verified");
+      setDbStatus("PostgreSQL database 'digiqc_new' verified");
       setDbConnected(true);
     } catch (err) {
       console.warn('API Fetch fallback to local memory state', err);
